@@ -71,3 +71,36 @@ def test_git_rebase_branches(tmp_path, monkeypatch, detached):
     assert excinfo.value.code == 0
 
     assert branch_commit() == target_state
+
+
+def _fake_stash_run(list_outputs):
+    """Build a fake subprocess.run that replays git stash list output."""
+    outputs = iter(list_outputs)
+
+    def fake_run(command, **kwargs):
+        if command[:3] == ["git", "stash", "push"]:
+            return subprocess.CompletedProcess(command, 1)
+        if command == ["git", "stash", "list"]:
+            return subprocess.CompletedProcess(command, 0, stdout=next(outputs))
+        return subprocess.CompletedProcess(command, 0)
+
+    return fake_run
+
+
+def test_stash_failure_with_saved_stash_continues(monkeypatch):
+    """A stash push that saved a stash but exited non-zero does not abort."""
+    fake_run = _fake_stash_run(["", "stash@{0}: WIP on main\n"])
+    monkeypatch.setattr(git_rebase_branches.subprocess, "run", fake_run)
+
+    assert git_rebase_branches.stash_changes() is True
+
+
+def test_stash_failure_without_saved_stash_exits(monkeypatch, capsys):
+    """A stash push that saved nothing exits cleanly instead of a traceback."""
+    fake_run = _fake_stash_run(["", ""])
+    monkeypatch.setattr(git_rebase_branches.subprocess, "run", fake_run)
+
+    with pytest.raises(SystemExit) as excinfo:
+        git_rebase_branches.stash_changes()
+    assert excinfo.value.code == 1
+    assert "git stash failed" in capsys.readouterr().err
