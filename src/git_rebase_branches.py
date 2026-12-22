@@ -3,7 +3,6 @@
 
 """Rebase branches in batch."""
 
-
 import argparse
 
 import shlex
@@ -12,7 +11,6 @@ import sys
 from contextlib import contextmanager
 from importlib.metadata import version
 from typing import Any, Iterator, Optional
-
 
 FAILURE_STATUS = "failed"
 
@@ -78,14 +76,21 @@ def stash_changes() -> bool:
         encoding="utf-8",
     )
     stashed_changes = len(result.stdout.splitlines())
-    run(["git", "stash", "push", "--include-untracked"], check=True)
+    push_result = run(["git", "stash", "push", "--include-untracked"], check=False)
     result = subprocess.run(
         ["git", "stash", "list"],
         capture_output=True,
         check=True,
         encoding="utf-8",
     )
-    return bool(len(result.stdout.splitlines()) - stashed_changes)
+    new_stashes = len(result.stdout.splitlines()) - stashed_changes
+    if push_result.returncode and not new_stashes:
+        print(
+            "git stash failed; aborting without rebasing any branches",
+            file=sys.stderr,
+        )
+        raise SystemExit(push_result.returncode)
+    return bool(new_stashes)
 
 
 @contextmanager
